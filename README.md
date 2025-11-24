@@ -40,7 +40,7 @@
 
 1.  **Clone the repository:**
     ```bash
-    git clone [https://github.com/YOUR-USERNAME/nexus-sync.git](https://github.com/YOUR-USERNAME/nexus-sync.git)
+    git clone [https://github.com/YOUR-USERNAME/clipsync.git](https://github.com/YOUR-USERNAME/clipsync.git)
     ```
 2.  **Open in IDE:** Import as a **Maven Project** in Eclipse or IntelliJ.
 3.  **Run:** Execute `BackendApplication.java`.
