@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <title>ClipSync Files</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script> tailwind.config = { darkMode: 'class' } </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; transition: background-color 0.3s; }
+        .modal-backdrop { background-color: rgba(0, 0, 0, 0.85); backdrop-filter: blur(4px); }
+        .sidebar-item:hover .sidebar-tools { display: flex; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .dark ::-webkit-scrollbar-thumb { background: #444746; }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden bg-gray-100 text-gray-900 dark:bg-[#131314] dark:text-e3e3e3">
+
+    <div class="w-64 bg-white dark:bg-[#1e1f20] border-r border-gray-200 dark:border-[#444746] flex-col hidden md:flex z-20">
+        <div class="p-4 space-y-2">
+            <button onclick="openCreateModal()" class="w-full bg-purple-600 hover:bg-purple-500 text-white py-2.5 rounded-full flex items-center gap-2 justify-center text-sm font-bold shadow-lg transition-all"><i class="fas fa-plus"></i> New Zone</button>
+            <button onclick="openConnectModal()" class="w-full bg-gray-100 dark:bg-[#2e2f30] hover:bg-gray-200 dark:hover:bg-[#3c4043] text-purple-600 dark:text-purple-400 py-2.5 rounded-full flex items-center gap-2 justify-center text-sm font-bold border border-gray-300 dark:border-gray-700 transition-all"><i class="fas fa-qrcode"></i> Share Zone</button>
+        </div>
+        <div class="px-4 pb-2 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Drop Zones</div>
+        <div id="history-list" class="flex-1 overflow-y-auto px-2 space-y-1"></div>
+        <div class="p-4 border-t border-gray-200 dark:border-[#444746] flex justify-between items-center">
+            <a href="index.html" class="flex items-center gap-2 text-gray-600 dark:text-gray-400 hover:text-purple-500 text-sm font-medium transition-colors"><i class="fas fa-home"></i> Home</a>
+            <button onclick="toggleTheme()" class="text-gray-500 hover:text-yellow-500 dark:text-gray-400 dark:hover:text-yellow-400"><i class="fas fa-sun hidden dark:inline"></i><i class="fas fa-moon inline dark:hidden"></i></button>
+        </div>
+    </div>
+
+    <div class="flex-1 flex flex-col relative">
+        <div class="md:hidden p-4 bg-white dark:bg-[#1e1f20] border-b border-gray-200 dark:border-[#444746] flex justify-between items-center">
+            <h1 class="font-bold text-purple-600 dark:text-purple-400">File Drop</h1>
+            <div class="flex gap-3">
+                <button onclick="toggleTheme()" class="text-gray-600 dark:text-yellow-400"><i class="fas fa-adjust"></i></button>
+                <button onclick="openConnectModal()" class="text-purple-600 dark:text-purple-400"><i class="fas fa-qrcode"></i></button>
+                <button onclick="openCreateModal()" class="text-purple-600 dark:text-purple-400"><i class="fas fa-plus"></i></button>
+            </div>
+        </div>
+        <div id="feed" class="flex-1 overflow-y-auto p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-start"></div>
+        <div class="p-4 bg-white dark:bg-[#1e1f20] border-t border-gray-200 dark:border-[#444746] z-10">
+            <div class="max-w-4xl mx-auto relative">
+                <div id="progress-container" class="absolute -top-3 left-0 w-full h-1 bg-gray-200 dark:bg-gray-700 rounded overflow-hidden hidden"><div id="progress-bar" class="h-full bg-purple-500 w-0 transition-all duration-200"></div></div>
+                <label class="flex items-center justify-center w-full h-16 border-2 border-gray-300 dark:border-[#444746] border-dashed rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2e2f30] hover:border-purple-500 transition group"><div class="flex items-center gap-3"><i class="fas fa-cloud-upload-alt text-2xl text-gray-400 dark:text-gray-500 group-hover:text-purple-500 dark:group-hover:text-purple-400 transition"></i><p class="text-sm text-gray-500 dark:text-gray-400 group-hover:text-gray-800 dark:group-hover:text-white font-medium">Click to upload or Drag & Drop</p></div><input id="file-input" type="file" class="hidden" onchange="uploadFile(this.files[0])" /></label>
+            </div>
+        </div>
+    </div>
+
+    <div id="drag-overlay" class="absolute inset-0 bg-purple-900/80 z-50 flex flex-col items-center justify-center opacity-0 backdrop-blur-sm pointer-events-none transition-opacity"><i class="fas fa-file-import text-6xl text-white mb-4 animate-bounce"></i><h2 class="text-2xl font-bold text-white">Drop file to upload</h2></div>
+
+    <div id="lock-screen" class="hidden absolute inset-0 bg-white dark:bg-[#131314] z-40 flex flex-col items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-8 rounded-2xl border border-gray-200 dark:border-[#444746] w-96 text-center shadow-2xl">
+            <i class="fas fa-lock text-4xl text-purple-500 mb-4"></i><h2 class="text-xl font-bold text-gray-800 dark:text-white mb-2">Secured Zone</h2>
+            <p id="lock-error" class="text-red-500 text-xs font-bold mb-2 hidden">Incorrect Password</p>
+            <input type="password" id="unlock-pass" class="w-full bg-gray-50 dark:bg-[#131314] border border-gray-300 dark:border-[#444746] text-gray-800 dark:text-white px-4 py-3 rounded-xl mb-4 outline-none focus:border-purple-500 text-center" placeholder="Password">
+            <button onclick="attemptUnlock()" class="w-full bg-purple-600 hover:bg-purple-500 text-white py-3 rounded-xl font-bold shadow-lg">Unlock</button>
+        </div>
+    </div>
+
+    <div id="modal-connect" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-8 rounded-xl border border-gray-700 w-80 text-center shadow-2xl text-white"><h3 class="text-xl font-bold mb-2">Share Zone</h3><div class="flex items-center bg-[#0d1117] rounded border border-gray-700 px-3 py-2 mb-4"><span class="text-gray-500 text-xs mr-2">http://</span><input type="text" id="ip-input" class="bg-transparent text-white text-sm outline-none w-full"><span class="text-gray-500 text-xs ml-2">:8080</span></div><button onclick="generateQR()" class="text-purple-400 text-xs font-bold mb-4 hover:underline">Regenerate</button><div class="bg-white p-2 rounded-xl w-fit mx-auto mb-6"><div id="qrcode"></div></div><button onclick="document.getElementById('modal-connect').classList.add('hidden')" class="w-full py-2 rounded bg-gray-700 text-white font-bold">Done</button></div></div>
+    <div id="modal-create" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-2xl border border-[#444746] w-80 shadow-2xl text-white"><h3 class="text-lg font-bold mb-4">New Drop Zone</h3><div class="mb-4"><label class="text-xs text-gray-400 font-bold uppercase">Password</label><input type="password" id="create-pass" class="w-full bg-[#131314] border border-[#444746] text-white px-3 py-2 rounded-lg mt-1 outline-none focus:border-purple-500"></div><div class="flex gap-3"><button onclick="document.getElementById('modal-create').classList.add('hidden')" class="flex-1 py-2 rounded-lg text-gray-300 bg-gray-800">Cancel</button><button onclick="confirmCreate()" class="flex-1 py-2 rounded-lg bg-purple-600 text-white font-bold">Create</button></div></div></div>
+    <div id="modal-delete-file" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-2xl border border-[#444746] w-72 text-center shadow-2xl text-white"><h3 class="text-md font-bold mb-4">Delete this file?</h3><div class="flex gap-3"><button onclick="closeModal('modal-delete-file')" class="flex-1 py-2 rounded-lg text-gray-300 bg-gray-800">Cancel</button><button onclick="confirmDeleteFile()" class="flex-1 py-2 rounded-lg bg-red-600 text-white font-bold">Delete</button></div></div></div>
+    <div id="modal-delete-session" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-2xl border border-[#444746] w-80 text-center shadow-2xl text-white"><h3 class="text-lg font-bold mb-2">Delete Zone?</h3><div class="flex gap-3 mt-6"><button onclick="closeModal('modal-delete-session')" class="flex-1 py-2 rounded-lg text-gray-300 bg-gray-800">Cancel</button><button onclick="confirmDeleteSession()" class="flex-1 py-2 rounded-lg bg-red-600 text-white font-bold">Delete</button></div></div></div>
+    <div id="modal-security" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-2xl border border-[#444746] w-80 shadow-2xl text-white"><h3 class="text-lg font-bold mb-4">Zone Security</h3><input type="password" id="security-pass" class="w-full bg-[#131314] border border-[#444746] text-white px-3 py-2 rounded-lg mt-1 mb-1 outline-none focus:border-purple-500" placeholder="New Password"><div class="flex gap-3 mt-4"><button onclick="closeModal('modal-security')" class="flex-1 py-2 rounded-lg text-gray-300 bg-gray-800">Cancel</button><button onclick="saveSecurity()" class="flex-1 py-2 rounded-lg bg-purple-600 text-white font-bold">Save</button></div></div></div>
+
+    <script>
+        // THEME LOGIC
+        function initTheme() { if(localStorage.getItem('theme')==='light'){document.documentElement.classList.remove('dark')}else{document.documentElement.classList.add('dark')} }
+        function toggleTheme() { const html=document.documentElement; if(html.classList.contains('dark')){html.classList.remove('dark');localStorage.setItem('theme','light')}else{html.classList.add('dark');localStorage.setItem('theme','dark')} }
+        initTheme();
+
+        var stompClient = null;
+        var sessionId = new URLSearchParams(window.location.search).get('session') || "default-drop";
+        var sessionPassword = null;
+        var targetSessionId = null; var deleteTargetId = null;
+
+        // ENTER KEYS
+        document.getElementById("unlock-pass").addEventListener("keypress", function(e){if(e.key==="Enter") attemptUnlock();});
+        document.getElementById("create-pass").addEventListener("keypress", function(e){if(e.key==="Enter") confirmCreate();});
+        document.getElementById("security-pass").addEventListener("keypress", function(e){if(e.key==="Enter") saveSecurity();});
+
+        saveToHistory(sessionId);
+        renderSidebar();
+        fetch('/api/ip').then(r => r.text()).then(ip => { document.getElementById("ip-input").value = ip; });
+
+        function connect() {
+            var socket = new SockJS('http://' + window.location.hostname + ':8080/ws');
+            stompClient = Stomp.over(socket);
+            stompClient.debug = null;
+            stompClient.connect({}, function () {
+                checkLockAndLoad();
+                stompClient.subscribe('/topic/clipboard/' + sessionId, function (msg) {
+                    var clip = JSON.parse(msg.body);
+                    if(clip.text === "REFRESH:::ALL") checkLockAndLoad();
+                    else if(clip.text.startsWith("DELETE:::")) {
+                        var el = document.getElementById("file-" + clip.text.split(":::")[1]); if(el) el.remove();
+                    } else {
+                        if(clip.text.startsWith("FILE:::")) {
+                            var parts = clip.text.split(":::");
+                            addFileCard(clip.id, parts[1], parts[2]);
+                        }
+                    }
+                });
+            });
+        }
+
+        function checkLockAndLoad() {
+            fetch('/api/history/' + sessionId + (sessionPassword ? "?password=" + sessionPassword : "")).then(r => r.json()).then(data => {
+                if(data.error === "LOCKED") {
+                    document.getElementById("lock-screen").classList.remove("hidden");
+                    if(sessionPassword !== null) document.getElementById("lock-error").classList.remove("hidden");
+                } else {
+                    document.getElementById("lock-screen").classList.add("hidden");
+                    document.getElementById("lock-error").classList.add("hidden");
+                    document.getElementById("feed").innerHTML = "";
+                    data.reverse().forEach(c => {
+                        if(c.text.startsWith("FILE:::")) {
+                            var parts = c.text.split(":::");
+                            addFileCard(c.id, parts[1], parts[2]);
+                        }
+                    });
+                }
+            });
+        }
+        function attemptUnlock() { sessionPassword = document.getElementById("unlock-pass").value; checkLockAndLoad(); }
+
+        function addFileCard(id, url, name) {
+            if(id && document.getElementById("file-" + id)) return;
+            var feed = document.getElementById("feed");
+            var div = document.createElement("div");
+            div.id = "file-" + id;
+            div.className = "bg-white dark:bg-[#1e1f20] border border-gray-200 dark:border-[#444746] rounded-xl p-4 flex items-start gap-4 group hover:border-purple-500 transition animate-[fadeIn_0.3s_ease-out] relative overflow-hidden shadow-sm";
+
+            var icon = "fa-file"; var color = "text-gray-400";
+            if(name.match(/\.(jpg|jpeg|png|gif)$/i)) { icon = "fa-image"; color = "text-blue-500"; }
+            else if(name.match(/\.(mp4|mov)$/i)) { icon = "fa-video"; color = "text-red-500"; }
+            else if(name.match(/\.(pdf)$/i)) { icon = "fa-file-pdf"; color = "text-red-500"; }
+            else if(name.match(/\.(zip|rar)$/i)) { icon = "fa-file-archive"; color = "text-yellow-500"; }
+
+            div.innerHTML = `
+                <div class="w-12 h-12 bg-gray-100 dark:bg-[#131314] rounded-lg flex items-center justify-center shrink-0 ${color}"><i class="fas ${icon} text-xl"></i></div>
+                <div class="flex-1 min-w-0"><h3 class="text-sm font-bold text-gray-800 dark:text-gray-200 truncate" title="${name}">${name}</h3><p class="text-xs text-gray-500 mt-1">Ready to download</p><div class="flex gap-3 mt-3"><a href="${url}" download class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-1.5 rounded-lg text-xs font-bold transition">Download</a><button onclick="askDeleteFile(${id})" class="text-gray-400 hover:text-red-500 text-xs"><i class="fas fa-trash"></i></button></div></div>`;
+            feed.insertBefore(div, feed.firstChild);
+        }
+
+        function uploadFile(file) {
+            if(!file) return;
+            var fd = new FormData(); fd.append("file", file);
+            var prog = document.getElementById("progress-bar"); var progCon = document.getElementById("progress-container");
+            progCon.classList.remove("hidden"); prog.style.width = "30%";
+            fetch('/api/files/upload', {method:'POST', body:fd}).then(r=>r.text()).then(url => {
+                prog.style.width = "100%"; setTimeout(() => { progCon.classList.add("hidden"); prog.style.width="0"; }, 500);
+                stompClient.send("/app/send/"+sessionId, {}, JSON.stringify({'text': "FILE:::" + url + ":::" + file.name}));
+            });
+        }
+
+        // ... (Handlers, Utils, Sidebar - same logic as Code/Chat) ...
+        function handleDragOver(e) { e.preventDefault(); document.body.classList.add('drag-active'); document.getElementById("drag-overlay").style.opacity="1"; }
+        function handleDragLeave(e) { if(e.relatedTarget === null) { document.body.classList.remove('drag-active'); document.getElementById("drag-overlay").style.opacity="0"; } }
+        function handleDrop(e) { e.preventDefault(); document.body.classList.remove('drag-active'); document.getElementById("drag-overlay").style.opacity="0"; if(e.dataTransfer.files.length > 0) uploadFile(e.dataTransfer.files[0]); }
+        
+        function openCreateModal() { document.getElementById("modal-create").classList.remove("hidden"); }
+        function openConnectModal() { document.getElementById("modal-connect").classList.remove("hidden"); generateQR(); }
+        function generateQR() { var ip=document.getElementById("ip-input").value; var url="http://"+ip+":8080/files.html?session="+sessionId; document.getElementById("qrcode").innerHTML=""; new QRCode(document.getElementById("qrcode"),{text:url,width:160,height:160}); }
+        function openSecurity(id,e) { if(e)e.stopPropagation(); targetSessionId=id; document.getElementById("modal-security").classList.remove("hidden"); }
+        function askDeleteSession(id,e) { if(e)e.stopPropagation(); targetSessionId=id; document.getElementById("modal-delete-session").classList.remove("hidden"); }
+        function askDeleteFile(id) { deleteTargetId=id; document.getElementById("modal-delete-file").classList.remove("hidden"); }
+        function confirmDeleteFile() { fetch('/api/clips/'+deleteTargetId, {method:'DELETE'}); closeModal('modal-delete-file'); var el=document.getElementById("file-"+deleteTargetId); if(el)el.remove(); }
+        function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+        function confirmCreate() { var pass=document.getElementById("create-pass").value; window.location.href="?session="+Math.random().toString(36).substr(2,9); fetch('/api/session/create', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id: sessionId, password: pass})}); }
+        function saveSecurity() { var p=document.getElementById("security-pass").value; fetch('/api/session/'+targetSessionId+'/security', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:p})}).then(()=>{closeModal('modal-security'); if(targetSessionId===sessionId)location.reload();}); }
+        function confirmDeleteSession() { fetch('/api/session/'+targetSessionId, {method:'DELETE'}).then(()=>{ removeFromHistory(targetSessionId); closeModal('modal-delete-session'); if(targetSessionId===sessionId) window.location.href="?session="+Math.random().toString(36).substr(2,9); }); }
+        
+        function saveToHistory(id) { var h=JSON.parse(localStorage.getItem("file_history")||"[]"); if(!h.includes(id)) {h.unshift(id); localStorage.setItem("file_history",JSON.stringify(h));} }
+        function removeFromHistory(id) { var h=JSON.parse(localStorage.getItem("file_history")||"[]").filter(x=>x!==id); localStorage.setItem("file_history",JSON.stringify(h)); renderSidebar(); }
+        function renderSidebar() { document.getElementById("history-list").innerHTML = JSON.parse(localStorage.getItem("file_history")||"[]").map(id => `<div class="sidebar-item group flex items-center justify-between px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#2e2f30] hover:text-black dark:hover:text-white rounded-lg cursor-pointer transition ${id===sessionId?'bg-gray-200 dark:bg-[#2e2f30] text-black dark:text-white':''}"><a href="?session=${id}" class="truncate flex-1"><i class="fas fa-folder mr-2"></i> Zone ${id.substring(0,8)}</a><div class="sidebar-tools hidden gap-2"><button onclick="openSecurity('${id}', event)" class="hover:text-blue-500"><i class="fas fa-lock"></i></button><button onclick="askDeleteSession('${id}', event)" class="hover:text-red-500"><i class="fas fa-trash"></i></button></div></div>`).join(''); }
+
+        connect();
+    </script>
+</body>
+</html>

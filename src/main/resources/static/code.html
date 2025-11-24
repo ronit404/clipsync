@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <title>ClipSync Code</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script> tailwind.config = { darkMode: 'class' } </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link id="hljs-theme" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/atom-one-dark.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/highlight.min.js"></script>
+    <style> 
+        body { font-family: 'Segoe UI', sans-serif; transition: background-color 0.3s; } 
+        .modal-backdrop { background-color: rgba(0, 0, 0, 0.85); backdrop-filter: blur(4px); }
+        .sidebar-item:hover .sidebar-tools { display: flex; }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden bg-gray-100 text-gray-900 dark:bg-[#0d1117] dark:text-c9d1d9">
+
+    <div class="w-64 bg-white dark:bg-[#161b22] border-r border-gray-200 dark:border-gray-700 flex-col hidden md:flex z-20">
+        <div class="p-4 space-y-2">
+            <button onclick="openCreateModal()" class="w-full bg-green-600 hover:bg-green-500 text-white py-2.5 rounded-full text-sm font-bold shadow-lg transition-all flex items-center justify-center gap-2"><i class="fas fa-plus"></i> New Sheet</button>
+            <button onclick="openConnectModal()" class="w-full bg-gray-100 dark:bg-[#21262d] hover:bg-gray-200 dark:hover:bg-[#30363d] text-green-600 dark:text-green-400 py-2.5 rounded-full flex items-center gap-2 justify-center text-sm font-bold border border-gray-300 dark:border-gray-700 transition-all"><i class="fas fa-qrcode"></i> Share Sheet</button>
+        </div>
+        <div class="px-4 pb-2 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Code Sheets</div>
+        <div id="history-list" class="flex-1 overflow-y-auto px-2 space-y-1"></div>
+        <div class="p-4 border-t border-gray-200 dark:border-gray-700 flex justify-between items-center">
+            <a href="index.html" class="flex items-center gap-2 text-gray-600 dark:text-gray-400 hover:text-green-500 text-sm font-medium transition-colors"><i class="fas fa-home"></i> Home</a>
+            <button onclick="toggleTheme()" class="text-gray-500 hover:text-yellow-500 dark:text-gray-400 dark:hover:text-yellow-400"><i class="fas fa-sun hidden dark:inline"></i><i class="fas fa-moon inline dark:hidden"></i></button>
+        </div>
+    </div>
+
+    <div class="flex-1 flex flex-col relative">
+        <div class="md:hidden p-4 bg-white dark:bg-[#161b22] border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+            <h1 class="font-mono font-bold text-green-600 dark:text-green-400">Code Studio</h1>
+            <div class="flex gap-3">
+                <button onclick="toggleTheme()" class="text-gray-600 dark:text-yellow-400"><i class="fas fa-adjust"></i></button>
+                <button onclick="openConnectModal()" class="text-green-600 dark:text-green-400"><i class="fas fa-qrcode"></i></button>
+                <button onclick="openCreateModal()" class="text-green-600 dark:text-green-400"><i class="fas fa-plus"></i></button>
+            </div>
+        </div>
+        <div id="code-feed" class="flex-1 overflow-y-auto p-6 space-y-6"></div>
+        <div class="p-4 bg-white dark:bg-[#161b22] border-t border-gray-200 dark:border-gray-700 shadow-2xl z-10">
+            <div class="max-w-4xl mx-auto relative">
+                <textarea id="code-input" class="w-full bg-gray-50 dark:bg-[#0d1117] border border-gray-300 dark:border-gray-600 rounded-lg p-4 text-sm font-mono text-gray-800 dark:text-white h-32 focus:outline-none focus:border-green-500 transition" placeholder="Paste code here..."></textarea>
+                <button onclick="sendCode()" class="absolute bottom-4 right-4 bg-green-600 hover:bg-green-500 text-white px-4 py-2 rounded font-bold text-sm shadow-lg">Send Code</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="lock-screen" class="hidden absolute inset-0 bg-white dark:bg-[#0d1117] z-40 flex flex-col items-center justify-center">
+        <div class="bg-white dark:bg-[#161b22] p-8 rounded-xl border border-gray-200 dark:border-gray-700 text-center w-96">
+            <i class="fas fa-key text-4xl text-green-500 mb-4"></i><h2 class="text-xl font-bold mb-4 text-gray-800 dark:text-white">Secured Sheet</h2>
+            <p id="lock-error" class="text-red-500 text-xs font-bold mb-2 hidden">Incorrect Password</p>
+            <input type="password" id="unlock-pass" class="w-full bg-gray-50 dark:bg-[#0d1117] border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-white px-4 py-3 rounded mb-4 outline-none focus:border-green-500 text-center" placeholder="Password">
+            <button onclick="attemptUnlock()" class="w-full bg-green-600 hover:bg-green-500 text-white py-3 rounded font-bold">Unlock</button>
+        </div>
+    </div>
+
+    <div id="modal-connect" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-8 rounded-xl border border-gray-700 w-80 text-center shadow-2xl text-white"><h3 class="text-xl font-bold mb-2">Share Sheet</h3><div class="flex items-center bg-[#0d1117] rounded border border-gray-700 px-3 py-2 mb-4"><span class="text-gray-500 text-xs mr-2">http://</span><input type="text" id="ip-input" class="bg-transparent text-white text-sm outline-none w-full"><span class="text-gray-500 text-xs ml-2">:8080</span></div><button onclick="generateQR()" class="text-green-400 text-xs font-bold mb-4 hover:underline">Regenerate</button><div class="bg-white p-2 rounded-xl w-fit mx-auto mb-6"><div id="qrcode"></div></div><button onclick="document.getElementById('modal-connect').classList.add('hidden')" class="w-full py-2 rounded bg-gray-700 text-white font-bold">Done</button></div></div>
+    <div id="modal-create" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-xl border border-gray-700 w-96 shadow-2xl text-white"><h2 class="text-xl font-bold mb-4">New Sheet</h2><div class="mb-4"><label class="text-xs text-gray-500 font-bold uppercase">Password</label><input type="password" id="create-pass" class="w-full bg-[#0d1117] border border-gray-600 text-white px-3 py-2 rounded mt-1 outline-none focus:border-green-500"></div><div class="flex gap-2"><button onclick="document.getElementById('modal-create').classList.add('hidden')" class="flex-1 bg-gray-700 text-white py-2 rounded font-medium">Cancel</button><button onclick="confirmCreate()" class="flex-1 bg-green-600 text-white py-2 rounded font-bold">Create</button></div></div></div>
+    <div id="modal-delete" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-xl border border-gray-700 text-center w-80 text-white"><h3 class="text-lg font-bold mb-2">Delete Snippet?</h3><div class="flex gap-2 mt-4"><button onclick="closeModal('modal-delete')" class="flex-1 bg-gray-700 text-white py-2 rounded">Cancel</button><button onclick="confirmDelete()" class="flex-1 bg-red-600 text-white py-2 rounded font-bold">Delete</button></div></div></div>
+    <div id="modal-delete-session" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-xl border border-gray-700 text-center w-80 text-white"><h3 class="text-lg font-bold mb-2">Delete Sheet?</h3><div class="flex gap-2 mt-4"><button onclick="closeModal('modal-delete-session')" class="flex-1 bg-gray-700 text-white py-2 rounded">Cancel</button><button onclick="confirmDeleteSession()" class="flex-1 bg-red-600 text-white py-2 rounded font-bold">Delete</button></div></div></div>
+    <div id="modal-security" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center"><div class="bg-[#161b22] p-6 rounded-xl border border-gray-700 w-96 shadow-2xl text-white"><h3 class="text-lg font-bold mb-4">Sheet Security</h3><input type="password" id="security-pass" class="w-full bg-[#0d1117] border border-gray-600 text-white px-3 py-2 rounded mt-1 mb-1 outline-none focus:border-green-500" placeholder="New Password"><div class="flex gap-2 mt-4"><button onclick="closeModal('modal-security')" class="flex-1 bg-gray-700 text-white py-2 rounded">Cancel</button><button onclick="saveSecurity()" class="flex-1 bg-green-600 text-white py-2 rounded font-bold">Save</button></div></div></div>
+
+    <script>
+        // THEME LOGIC
+        function initTheme() { 
+            var theme = localStorage.getItem('theme');
+            if(theme==='light'){ document.documentElement.classList.remove('dark'); document.getElementById('hljs-theme').href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/atom-one-light.min.css"; } 
+            else { document.documentElement.classList.add('dark'); document.getElementById('hljs-theme').href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/atom-one-dark.min.css"; }
+        }
+        function toggleTheme() { 
+            const html=document.documentElement; 
+            if(html.classList.contains('dark')){ html.classList.remove('dark'); localStorage.setItem('theme','light'); document.getElementById('hljs-theme').href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/atom-one-light.min.css"; }
+            else{ html.classList.add('dark'); localStorage.setItem('theme','dark'); document.getElementById('hljs-theme').href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/atom-one-dark.min.css"; } 
+        }
+        initTheme();
+
+        var stompClient = null;
+        var sessionId = new URLSearchParams(window.location.search).get('session') || "default-sheet";
+        var sessionPassword = null;
+        var targetSessionId = null; var deleteTargetId = null;
+
+        document.getElementById("unlock-pass").addEventListener("keypress", function(e){if(e.key==="Enter") attemptUnlock();});
+        document.getElementById("create-pass").addEventListener("keypress", function(e){if(e.key==="Enter") confirmCreate();});
+        document.getElementById("security-pass").addEventListener("keypress", function(e){if(e.key==="Enter") saveSecurity();});
+
+        saveToHistory(sessionId);
+        renderSidebar();
+        fetch('/api/ip').then(r => r.text()).then(ip => { document.getElementById("ip-input").value = ip; });
+
+        function connect() {
+            var socket = new SockJS('http://' + window.location.hostname + ':8080/ws');
+            stompClient = Stomp.over(socket);
+            stompClient.debug = null;
+            stompClient.connect({}, function () {
+                checkLockAndLoad();
+                stompClient.subscribe('/topic/clipboard/' + sessionId, function (msg) {
+                    var clip = JSON.parse(msg.body);
+                    if(clip.text === "REFRESH:::ALL") checkLockAndLoad();
+                    else if(clip.text.startsWith("DELETE:::")) {
+                        var el = document.getElementById("block-" + clip.text.split(":::")[1]); if(el) el.remove();
+                    } else if(clip.text.startsWith("CODE:::")) { // STRICTLY ONLY CODE
+                        addBlock(clip.text.substring(7), clip.id, clip.note);
+                    }
+                });
+            });
+        }
+
+        function checkLockAndLoad() {
+            fetch('/api/history/' + sessionId + (sessionPassword ? "?password=" + sessionPassword : "")).then(r => r.json()).then(data => {
+                if(data.error === "LOCKED") {
+                    document.getElementById("lock-screen").classList.remove("hidden");
+                    if(sessionPassword !== null) document.getElementById("lock-error").classList.remove("hidden");
+                } else {
+                    document.getElementById("lock-screen").classList.add("hidden");
+                    document.getElementById("lock-error").classList.add("hidden");
+                    document.getElementById("code-feed").innerHTML = "";
+                    data.reverse().forEach(c => {
+                        if(c.text.startsWith("CODE:::")) addBlock(c.text.substring(7), c.id, c.note);
+                    });
+                    scrollToBottom();
+                }
+            });
+        }
+        function attemptUnlock() { sessionPassword = document.getElementById("unlock-pass").value; checkLockAndLoad(); }
+
+        function addBlock(code, id, note) {
+            if(id && document.getElementById("block-" + id)) return;
+            var feed = document.getElementById("code-feed");
+            var div = document.createElement("div");
+            div.id = "block-" + id;
+            div.className = "code-card bg-white dark:bg-[#161b22] border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden mb-6 shadow-lg animate-[fadeIn_0.3s_ease-out]";
+            
+            div.innerHTML = `
+                <div class="bg-gray-100 dark:bg-[#21262d] px-4 py-2 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center group">
+                    <span class="text-xs text-green-600 dark:text-green-400 font-mono font-bold" id="lang-${id}">Snippet</span>
+                    <div class="flex gap-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                        <button onclick="toggleEdit(${id})" class="text-gray-500 hover:text-blue-500 dark:text-gray-400 dark:hover:text-white text-sm" title="Edit"><i class="fas fa-pen"></i></button>
+                        <button onclick="promptDelete(${id})" class="text-gray-500 hover:text-red-500 dark:text-gray-400 dark:hover:text-red-400 text-sm" title="Delete"><i class="fas fa-trash"></i></button>
+                        <button onclick="copyCode(this)" class="text-gray-500 hover:text-green-500 dark:text-gray-400 dark:hover:text-white text-sm" title="Copy"><i class="fas fa-copy"></i></button>
+                    </div>
+                </div>
+                <pre id="view-${id}"><code class="p-4 text-sm overflow-x-auto block" style="white-space: pre;">${escapeHtml(code)}</code></pre>
+                <div id="edit-${id}" class="hidden p-2 bg-gray-50 dark:bg-[#0d1117]">
+                    <textarea id="input-${id}" class="w-full bg-white dark:bg-[#161b22] text-gray-900 dark:text-white font-mono text-sm p-2 rounded border border-gray-300 dark:border-gray-600 h-32 outline-none focus:border-green-500">${code}</textarea>
+                    <div class="flex justify-end gap-2 mt-2"><button onclick="toggleEdit(${id})" class="text-xs text-gray-500 dark:text-gray-400">Cancel</button><button onclick="saveEdit(${id})" class="text-xs bg-green-600 text-white px-3 py-1 rounded">Save</button></div>
+                </div>
+                <div class="border-t border-gray-200 dark:border-gray-700 p-2 bg-gray-50 dark:bg-[#0d1117] flex items-center gap-2">
+                    <i class="fas fa-sticky-note text-gray-400 dark:text-gray-600 text-xs"></i>
+                    <input type="text" class="flex-1 bg-transparent text-gray-600 dark:text-gray-400 text-xs focus:outline-none focus:text-green-500 transition" placeholder="Add a note..." value="${note || ''}" onblur="saveNote(${id}, this.value)">
+                </div>`;
+            
+            feed.appendChild(div);
+            var codeEl = div.querySelector("code"); hljs.highlightElement(codeEl);
+            var lang = Array.from(codeEl.classList).find(c => c.startsWith('language-')); if(lang) document.getElementById("lang-"+id).innerText = lang.replace("language-", "").toUpperCase();
+            scrollToBottom();
+        }
+
+        // (Actions, Utils, Sidebar, Modals - Same as before but with Enter key support integrated)
+        function saveEdit(id) { var val = document.getElementById(`input-${id}`).value; document.getElementById(`view-${id}`).querySelector("code").textContent = val; hljs.highlightElement(document.getElementById(`view-${id}`).querySelector("code")); toggleEdit(id); fetch('/api/clips/'+id, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text: "CODE:::"+val})}); }
+        function sendCode() { var t=document.getElementById("code-input"); if(t.value.trim()){stompClient.send("/app/send/"+sessionId,{},JSON.stringify({text:"CODE:::"+t.value})); t.value="";} }
+        function saveNote(id, val) { fetch('/api/clips/'+id, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({note: val})}); }
+        function copyCode(btn) { navigator.clipboard.writeText(btn.closest('.code-card').querySelector('code').innerText); var i=btn.querySelector("i"); i.className="fas fa-check text-green-500"; setTimeout(()=>i.className="fas fa-copy", 2000); }
+        function promptDelete(id) { deleteTargetId = id; document.getElementById("modal-delete").classList.remove("hidden"); }
+        function confirmDelete() { var el=document.getElementById("block-"+deleteTargetId); if(el)el.remove(); fetch('/api/clips/'+deleteTargetId, {method:'DELETE'}); closeModal('modal-delete'); }
+        function toggleEdit(id) { document.getElementById(`view-${id}`).classList.toggle("hidden"); document.getElementById(`edit-${id}`).classList.toggle("hidden"); }
+        
+        function openCreateModal() { document.getElementById("modal-create").classList.remove("hidden"); }
+        function openConnectModal() { document.getElementById("modal-connect").classList.remove("hidden"); generateQR(); }
+        function generateQR() { var ip=document.getElementById("ip-input").value; var url="http://"+ip+":8080/code.html?session="+sessionId; document.getElementById("qrcode").innerHTML=""; new QRCode(document.getElementById("qrcode"),{text:url,width:160,height:160}); }
+        function openSecurity(id,e) { if(e)e.stopPropagation(); targetSessionId=id; document.getElementById("modal-security").classList.remove("hidden"); }
+        function askDeleteSession(id,e) { if(e)e.stopPropagation(); targetSessionId=id; document.getElementById("modal-delete-session").classList.remove("hidden"); }
+        function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+        function confirmCreate() { var pass=document.getElementById("create-pass").value; window.location.href="?session="+Math.random().toString(36).substr(2,9); fetch('/api/session/create', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id: sessionId, password: pass})}); }
+        function saveSecurity() { var p=document.getElementById("security-pass").value; fetch('/api/session/'+targetSessionId+'/security', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:p})}).then(()=>{closeModal('modal-security'); if(targetSessionId===sessionId)location.reload();}); }
+        function confirmDeleteSession() { fetch('/api/session/'+targetSessionId, {method:'DELETE'}).then(()=>{ removeFromHistory(targetSessionId); closeModal('modal-delete-session'); if(targetSessionId===sessionId) window.location.href="?session="+Math.random().toString(36).substr(2,9); }); }
+        
+        function saveToHistory(id) { var h=JSON.parse(localStorage.getItem("code_history")||"[]"); if(!h.includes(id)) {h.unshift(id); localStorage.setItem("code_history",JSON.stringify(h));} }
+        function removeFromHistory(id) { var h=JSON.parse(localStorage.getItem("code_history")||"[]").filter(x => x !== id); localStorage.setItem("code_history",JSON.stringify(h)); renderSidebar(); }
+        function renderSidebar() { document.getElementById("history-list").innerHTML = JSON.parse(localStorage.getItem("code_history")||"[]").map(id => `<div class="sidebar-item group flex items-center justify-between px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#2e2f30] hover:text-black dark:hover:text-white rounded-lg cursor-pointer transition ${id===sessionId?'bg-gray-200 dark:bg-[#2e2f30] text-black dark:text-white':''}"><a href="?session=${id}" class="truncate flex-1"><i class="fas fa-code mr-2"></i> Sheet ${id.substring(0,8)}</a><div class="sidebar-tools hidden gap-2"><button onclick="openSecurity('${id}', event)" class="hover:text-green-500"><i class="fas fa-lock"></i></button><button onclick="askDeleteSession('${id}', event)" class="hover:text-red-500"><i class="fas fa-trash"></i></button></div></div>`).join(''); }
+        function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+        function scrollToBottom() { document.getElementById("code-feed").scrollTop = document.getElementById("code-feed").scrollHeight; }
+
+        connect();
+    </script>
+</body>
+</html>

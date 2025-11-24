@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <title>ClipSync Chat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script> tailwind.config = { darkMode: 'class' } </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; transition: background-color 0.3s; }
+        .modal-backdrop { background-color: rgba(0, 0, 0, 0.85); backdrop-filter: blur(4px); }
+        .sidebar-item:hover .sidebar-tools { display: flex; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .dark ::-webkit-scrollbar-thumb { background: #444746; }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden bg-gray-100 text-gray-900 dark:bg-[#131314] dark:text-e3e3e3">
+
+    <div class="w-64 bg-white dark:bg-[#1e1f20] border-r border-gray-200 dark:border-[#444746] flex-col hidden md:flex z-20">
+        <div class="p-4 space-y-2">
+            <button onclick="openCreateModal()" class="w-full bg-gray-100 dark:bg-[#2e2f30] hover:bg-gray-200 dark:hover:bg-[#3c4043] text-gray-800 dark:text-white py-2.5 rounded-full flex items-center gap-2 justify-center text-sm font-bold border border-gray-300 dark:border-[#444746] transition-all">
+                <i class="fas fa-plus text-blue-500"></i> New Chat
+            </button>
+            <button onclick="openConnectModal()" class="w-full bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-600 dark:text-blue-300 py-2.5 rounded-full flex items-center gap-2 justify-center text-sm font-bold border border-blue-200 dark:border-blue-800/50 transition-all">
+                <i class="fas fa-qrcode"></i> Connect Phone
+            </button>
+        </div>
+        <div class="px-4 pb-2 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+            Identity: <span id="my-id-display" class="text-gray-900 dark:text-white font-bold">...</span>
+        </div>
+        <div id="history-list" class="flex-1 overflow-y-auto px-2 space-y-1"></div>
+        
+        <div class="p-4 border-t border-gray-200 dark:border-[#444746] flex justify-between items-center">
+            <a href="index.html" class="flex items-center gap-2 text-gray-600 dark:text-gray-400 hover:text-blue-500 text-sm font-medium transition-colors">
+                <i class="fas fa-home"></i> Home
+            </a>
+            <button onclick="toggleTheme()" class="text-gray-500 hover:text-yellow-500 dark:text-gray-400 dark:hover:text-yellow-400">
+                <i class="fas fa-sun hidden dark:inline"></i><i class="fas fa-moon inline dark:hidden"></i>
+            </button>
+        </div>
+    </div>
+
+    <div class="flex-1 flex flex-col relative">
+        <div class="md:hidden p-4 bg-white dark:bg-[#1e1f20] border-b border-gray-200 dark:border-[#444746] flex justify-between items-center">
+            <h1 class="font-bold text-gray-800 dark:text-gray-200">ClipSync</h1>
+            <div class="flex gap-3">
+                <button onclick="toggleTheme()" class="text-gray-600 dark:text-yellow-400"><i class="fas fa-adjust"></i></button>
+                <button onclick="openConnectModal()" class="text-blue-500"><i class="fas fa-qrcode"></i></button>
+                <button onclick="openCreateModal()" class="text-gray-600 dark:text-gray-400"><i class="fas fa-plus"></i></button>
+            </div>
+        </div>
+
+        <div id="feed" class="flex-1 overflow-y-auto p-4 md:p-20 pb-32 space-y-6"></div>
+
+        <div class="absolute bottom-0 w-full bg-gradient-to-t from-gray-100 via-gray-100 dark:from-[#131314] dark:via-[#131314] to-transparent p-4 pb-6 pt-10">
+            <div class="max-w-3xl mx-auto bg-white dark:bg-[#1e1f20] rounded-3xl flex items-end px-2 py-2 border border-gray-300 dark:border-[#444746] focus-within:border-gray-500 transition shadow-xl">
+                <button onclick="document.getElementById('file-input').click()" class="text-gray-500 dark:text-gray-400 hover:text-blue-500 dark:hover:text-white w-10 h-10 mb-0.5 rounded-full hover:bg-gray-100 dark:hover:bg-[#333537] transition flex items-center justify-center">
+                    <i class="fas fa-plus-circle text-xl"></i>
+                </button>
+                <input type="file" id="file-input" hidden accept="image/*,video/*" onchange="uploadMedia(this)">
+                <textarea id="msg-input" rows="1" class="flex-1 bg-transparent border-none outline-none text-gray-800 dark:text-white px-3 py-2 placeholder-gray-400 dark:placeholder-gray-500 text-sm resize-none max-h-32" placeholder="Type a message..."></textarea>
+                <button onclick="sendMessage()" class="text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-white w-10 h-10 mb-0.5 rounded-full hover:bg-gray-100 dark:hover:bg-[#333537] transition flex items-center justify-center">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="lock-screen" class="hidden absolute inset-0 bg-white dark:bg-[#131314] z-50 flex flex-col items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-8 rounded-2xl border border-gray-200 dark:border-[#444746] w-96 text-center shadow-2xl">
+            <i class="fas fa-lock text-4xl text-blue-500 mb-4"></i>
+            <h2 class="text-xl font-bold text-gray-800 dark:text-white mb-2">Protected Chat</h2>
+            <p id="lock-error" class="text-red-500 text-xs font-bold mb-2 hidden">Incorrect Password</p>
+            <input type="password" id="unlock-pass" class="w-full bg-gray-50 dark:bg-[#131314] border border-gray-300 dark:border-[#444746] text-gray-800 dark:text-white px-4 py-3 rounded-xl mb-4 outline-none focus:border-blue-500 text-center" placeholder="Password">
+            <button onclick="attemptUnlock()" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-xl font-bold shadow-lg transition">Unlock</button>
+        </div>
+    </div>
+
+    <div id="modal-connect" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-8 rounded-2xl border border-gray-200 dark:border-[#444746] w-80 text-center shadow-2xl text-gray-800 dark:text-white">
+            <h3 class="text-xl font-bold mb-2">Connect Device</h3>
+            <div class="flex items-center bg-gray-50 dark:bg-[#131314] rounded-lg border border-gray-300 dark:border-[#444746] px-3 py-2 mb-4">
+                <span class="text-gray-500 text-xs mr-2">http://</span>
+                <input type="text" id="ip-input" class="bg-transparent text-gray-800 dark:text-white text-sm outline-none w-full">
+                <span class="text-gray-500 text-xs ml-2">:8080</span>
+            </div>
+            <button onclick="generateQR()" class="text-blue-500 text-xs font-bold mb-4 hover:underline">Regenerate QR</button>
+            <div class="bg-white p-2 rounded-xl w-fit mx-auto mb-6"><div id="qrcode"></div></div>
+            <button onclick="document.getElementById('modal-connect').classList.add('hidden')" class="w-full py-2 rounded-lg bg-gray-700 text-white font-bold">Done</button>
+        </div>
+    </div>
+
+    <div id="modal-create" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-gray-200 dark:border-[#444746] w-80 shadow-2xl text-gray-800 dark:text-white">
+            <h3 class="text-lg font-bold mb-4">New Chat</h3>
+            <input type="password" id="create-pass" class="w-full bg-gray-50 dark:bg-[#131314] border border-gray-300 dark:border-[#444746] text-gray-800 dark:text-white px-3 py-2 rounded-lg mb-4 outline-none" placeholder="Password (Optional)">
+            <div class="flex gap-3">
+                <button onclick="document.getElementById('modal-create').classList.add('hidden')" class="flex-1 py-2 rounded-lg text-gray-500 dark:text-gray-300 bg-gray-100 dark:bg-gray-800">Cancel</button>
+                <button onclick="confirmCreate()" class="flex-1 py-2 rounded-lg bg-blue-600 text-white font-bold">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-delete-msg" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-gray-200 dark:border-[#444746] w-72 text-center text-gray-800 dark:text-white">
+            <h3 class="text-md font-bold mb-4">Delete Message?</h3>
+            <div class="flex gap-3">
+                <button onclick="closeModal('modal-delete-msg')" class="flex-1 py-2 rounded-lg text-gray-500 dark:text-gray-300 bg-gray-100 dark:bg-gray-800">Cancel</button>
+                <button onclick="confirmDeleteMsg()" class="flex-1 py-2 rounded-lg bg-red-600 text-white font-bold">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-delete-session" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-gray-200 dark:border-[#444746] w-80 text-center text-gray-800 dark:text-white">
+            <h3 class="text-lg font-bold mb-2">Delete History?</h3>
+            <div class="flex gap-3 mt-6">
+                <button onclick="closeModal('modal-delete-session')" class="flex-1 py-2 rounded-lg text-gray-500 dark:text-gray-300 bg-gray-100 dark:bg-gray-800">Cancel</button>
+                <button onclick="confirmDeleteSession()" class="flex-1 py-2 rounded-lg bg-red-600 text-white font-bold">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-security" class="modal-backdrop hidden absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-gray-200 dark:border-[#444746] w-80 shadow-2xl text-gray-800 dark:text-white">
+            <h3 class="text-lg font-bold mb-4">Chat Security</h3>
+            <input type="password" id="security-pass" class="w-full bg-gray-50 dark:bg-[#131314] border border-gray-300 dark:border-[#444746] text-gray-800 dark:text-white px-3 py-2 rounded-lg mb-4 outline-none" placeholder="New Password (Empty for Public)">
+            <div class="flex gap-3 mt-4">
+                <button onclick="closeModal('modal-security')" class="flex-1 py-2 rounded-lg text-gray-500 dark:text-gray-300 bg-gray-100 dark:bg-gray-800">Cancel</button>
+                <button onclick="saveSecurity()" class="flex-1 py-2 rounded-lg bg-blue-600 text-white font-bold">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // THEME LOGIC
+        function initTheme() { if(localStorage.getItem('theme')==='light'){document.documentElement.classList.remove('dark')}else{document.documentElement.classList.add('dark')} }
+        function toggleTheme() { const html=document.documentElement; if(html.classList.contains('dark')){html.classList.remove('dark');localStorage.setItem('theme','light')}else{html.classList.add('dark');localStorage.setItem('theme','dark')} }
+        initTheme();
+
+        var stompClient = null;
+        var sessionId = new URLSearchParams(window.location.search).get('session') || "public-lobby";
+        var sessionPassword = null;
+        var myIdentity = localStorage.getItem("my_id");
+        if(!myIdentity) { myIdentity = "P" + Math.floor(Math.random() * 50 + 1); localStorage.setItem("my_id", myIdentity); }
+        document.getElementById("my-id-display").innerText = myIdentity;
+        var targetMsgId = null; var targetSessionId = null;
+
+        // ENTER KEYS
+        document.getElementById("unlock-pass").addEventListener("keypress", function(e){if(e.key==="Enter") attemptUnlock();});
+        document.getElementById("create-pass").addEventListener("keypress", function(e){if(e.key==="Enter") confirmCreate();});
+        document.getElementById("security-pass").addEventListener("keypress", function(e){if(e.key==="Enter") saveSecurity();});
+        document.getElementById("msg-input").addEventListener("keypress", function(e){if(e.key==="Enter" && !e.shiftKey){e.preventDefault(); sendMessage();}});
+
+        saveToHistory(sessionId);
+        renderSidebar();
+        fetch('/api/ip').then(r => r.text()).then(ip => { document.getElementById("ip-input").value = ip; });
+
+        function connect() {
+            var socket = new SockJS('http://' + window.location.hostname + ':8080/ws');
+            stompClient = Stomp.over(socket);
+            stompClient.debug = null;
+            stompClient.connect({}, function () {
+                checkLockAndLoad();
+                stompClient.subscribe('/topic/clipboard/' + sessionId, function (msg) {
+                    var clip = JSON.parse(msg.body);
+                    if(clip.text === "REFRESH:::ALL") checkLockAndLoad();
+                    else if(clip.text.startsWith("DELETE:::")) {
+                        var el = document.getElementById("msg-" + clip.text.split(":::")[1]); if(el) el.remove();
+                    } else {
+                        addBubble(clip.text, clip.id);
+                    }
+                });
+            });
+        }
+
+        function checkLockAndLoad() {
+            fetch('/api/history/' + sessionId + (sessionPassword ? "?password=" + sessionPassword : "")).then(r => r.json()).then(data => {
+                if(data.error === "LOCKED") {
+                    document.getElementById("lock-screen").classList.remove("hidden");
+                    if(sessionPassword !== null) document.getElementById("lock-error").classList.remove("hidden");
+                } else {
+                    document.getElementById("lock-screen").classList.add("hidden");
+                    document.getElementById("lock-error").classList.add("hidden");
+                    document.getElementById("feed").innerHTML = "";
+                    data.slice().reverse().forEach(clip => addBubble(clip.text, clip.id));
+                    scrollToBottom();
+                }
+            });
+        }
+        function attemptUnlock() { sessionPassword = document.getElementById("unlock-pass").value; checkLockAndLoad(); }
+
+        function addBubble(rawText, id) {
+            if(id && document.getElementById("msg-" + id)) return;
+            var sender = "Anon"; var text = rawText;
+            if(rawText.includes(":::")) { var parts = rawText.split(":::", 2); if(parts[0].match(/^P\d+$/)) { sender = parts[0]; text = rawText.substring(parts[0].length + 3); } }
+            var isMe = (sender === myIdentity);
+            var feed = document.getElementById("feed");
+            var div = document.createElement("div");
+            div.id = "msg-" + id;
+            div.className = isMe ? "flex gap-3 justify-end group animate-[fadeIn_0.3s_ease-out]" : "flex gap-3 justify-start group animate-[fadeIn_0.3s_ease-out]";
+
+            var content = text.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" class="text-blue-500 hover:underline">$1</a>');
+            if(text.startsWith("IMG:::")) content = `<img src="${text.substring(6)}" class="rounded-xl max-h-64 border border-gray-300 dark:border-[#444746]">`;
+            else if (text.startsWith("VID:::")) content = `<video src="${text.substring(6)}" controls class="rounded-xl max-h-64 border border-gray-300 dark:border-[#444746] w-full"></video>`;
+
+            var bubbleStyle = isMe 
+                ? "bg-blue-100 border-blue-200 text-gray-900 dark:bg-[#2e323b] dark:border-blue-900/30 dark:text-gray-200" 
+                : "bg-white border-gray-200 text-gray-900 dark:bg-[#1e1f20] dark:border-[#444746] dark:text-gray-200";
+            var avatarColor = isMe ? "bg-blue-500" : "bg-gray-400 dark:bg-gray-600";
+
+            var avatarHtml = `<div class="w-8 h-8 rounded-full ${avatarColor} shrink-0 text-[10px] flex items-center justify-center text-white font-bold mt-1 shadow-md">${sender}</div>`;
+            var bodyHtml = `
+                <div class="max-w-[85%] ${isMe ? 'order-1' : 'order-2'}">
+                    <div id="view-${id}" class="${bubbleStyle} border p-3.5 rounded-2xl leading-relaxed whitespace-pre-wrap shadow-sm text-sm">${content}</div>
+                    
+                    <div id="edit-${id}" class="hidden mt-2 bg-white dark:bg-[#1e1f20] p-2 rounded-xl border border-gray-300 dark:border-[#444746]">
+                        <textarea id="input-${id}" class="w-full bg-gray-50 dark:bg-[#131314] text-gray-900 dark:text-white p-2 rounded-lg outline-none text-sm border border-gray-300 dark:border-[#444746] resize-y min-h-[60px]">${text}</textarea>
+                        <div class="flex justify-end gap-2 mt-2">
+                            <button onclick="toggleEdit(${id})" class="text-xs text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">Cancel</button>
+                            <button onclick="saveEdit(${id})" class="text-xs bg-blue-600 text-white px-3 py-1 rounded-lg">Save</button>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3 mt-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isMe ? 'justify-end' : 'justify-start'}">
+                         <button onclick="copyText(this, '${text.replace(/'/g,"\\'")}')" class="text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-white text-xs"><i class="fas fa-copy"></i></button>
+                         ${isMe && !text.startsWith("IMG:::") && !text.startsWith("VID:::") ? `<button onclick="toggleEdit(${id})" class="text-gray-400 hover:text-blue-600 dark:text-gray-500 dark:hover:text-blue-400 text-xs"><i class="fas fa-pen"></i></button>` : ''}
+                         <button onclick="askDeleteMsg(${id})" class="text-gray-400 hover:text-red-600 dark:text-gray-500 dark:hover:text-red-400 text-xs"><i class="fas fa-trash"></i></button>
+                    </div>
+                </div>`;
+
+            div.innerHTML = isMe ? bodyHtml + avatarHtml : avatarHtml + bodyHtml;
+            feed.appendChild(div); scrollToBottom();
+        }
+
+        function sendMessage() { var i = document.getElementById("msg-input"); if(i.value.trim()) { stompClient.send("/app/send/"+sessionId, {}, JSON.stringify({'text': myIdentity + ":::" + i.value})); i.value=""; i.style.height='auto'; } }
+        function uploadMedia(input) { var f=input.files[0]; if(f){var t=f.type.startsWith("video")?"VID:::":"IMG:::"; var fd=new FormData(); fd.append("file",f); fetch('/api/files/upload', {method:'POST', body:fd}).then(r=>r.text()).then(u=>stompClient.send("/app/send/"+sessionId,{},JSON.stringify({'text':myIdentity+":::"+t+u})));} }
+        function saveEdit(id) { var val=document.getElementById('input-'+id).value; document.getElementById('view-'+id).innerText=val; toggleEdit(id); fetch('/api/clips/'+id, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text: myIdentity+":::"+val})}); }
+        function toggleEdit(id) { document.getElementById(`view-${id}`).classList.toggle("hidden"); document.getElementById(`edit-${id}`).classList.toggle("hidden"); }
+        function askDeleteMsg(id) { targetMsgId=id; document.getElementById("modal-delete-msg").classList.remove("hidden"); }
+        function confirmDeleteMsg() { fetch('/api/clips/'+targetMsgId, {method:'DELETE'}); closeModal('modal-delete-msg'); var el=document.getElementById("msg-"+targetMsgId); if(el)el.remove(); }
+        function copyText(btn, text) { navigator.clipboard.writeText(text); var i=btn.querySelector("i"); i.className="fas fa-check text-green-500"; setTimeout(()=>i.className="fas fa-copy", 2000); }
+        
+        function openCreateModal() { document.getElementById("modal-create").classList.remove("hidden"); }
+        function openConnectModal() { document.getElementById("modal-connect").classList.remove("hidden"); generateQR(); }
+        function generateQR() { var ip=document.getElementById("ip-input").value; var url="http://"+ip+":8080/chat.html?session="+sessionId; document.getElementById("qrcode").innerHTML=""; new QRCode(document.getElementById("qrcode"),{text:url,width:160,height:160}); }
+        
+        // SIDEBAR ACTIONS
+        function openSecurity(id,e) { if(e)e.stopPropagation(); targetSessionId=id; document.getElementById("modal-security").classList.remove("hidden"); }
+        function askDeleteSession(id,e) { if(e)e.stopPropagation(); targetSessionId=id; document.getElementById("modal-delete-session").classList.remove("hidden"); }
+        function saveSecurity() { var p=document.getElementById("security-pass").value; fetch('/api/session/'+targetSessionId+'/security', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:p})}).then(()=>{closeModal('modal-security'); if(targetSessionId===sessionId)location.reload();}); }
+        function confirmDeleteSession() { fetch('/api/session/'+targetSessionId, {method:'DELETE'}).then(()=>{ removeFromHistory(targetSessionId); closeModal('modal-delete-session'); if(targetSessionId===sessionId) window.location.href="?session="+Math.random().toString(36).substr(2,9); }); }
+        
+        function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+        function confirmCreate() { var pass=document.getElementById("create-pass").value; window.location.href="?session="+Math.random().toString(36).substr(2,9); fetch('/api/session/create', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id: sessionId, password: pass})}); }
+        
+        function saveToHistory(id) { var h=JSON.parse(localStorage.getItem("chat_history")||"[]"); if(!h.includes(id)) {h.unshift(id); localStorage.setItem("chat_history",JSON.stringify(h));} }
+        function removeFromHistory(id) { var h=JSON.parse(localStorage.getItem("chat_history")||"[]").filter(x=>x!==id); localStorage.setItem("chat_history",JSON.stringify(h)); renderSidebar(); }
+        function renderSidebar() { document.getElementById("history-list").innerHTML = JSON.parse(localStorage.getItem("chat_history")||"[]").map(id => `<div class="sidebar-item group flex items-center justify-between px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-[#2e2f30] hover:text-black dark:hover:text-white rounded-lg cursor-pointer transition ${id===sessionId?'bg-gray-200 dark:bg-[#2e2f30] text-black dark:text-white':''}"><a href="?session=${id}" class="truncate flex-1"><i class="far fa-comments mr-2"></i> ${id.substring(0,8)}</a><div class="sidebar-tools hidden gap-2"><button onclick="openSecurity('${id}', event)" class="hover:text-blue-500"><i class="fas fa-lock"></i></button><button onclick="askDeleteSession('${id}', event)" class="hover:text-red-500"><i class="fas fa-trash"></i></button></div></div>`).join(''); }
+        function scrollToBottom() { document.getElementById("feed").scrollTop = document.getElementById("feed").scrollHeight; }
+        var tx=document.getElementById("msg-input"); tx.addEventListener("input", function(){this.style.height="auto"; this.style.height=(this.scrollHeight)+"px";}); 
+        
+        connect();
+    </script>
+</body>
+</html>
